@@ -4,6 +4,7 @@ header('Content-Type: application/json');
 
 // Include database configuration
 require_once 'config.php';
+require_once __DIR__ . '/academic_helper.php';
 
 try {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -15,6 +16,12 @@ try {
     }
 
     $searchQuery = trim($_POST['search_query']);
+
+    // Only search within the current academic session
+    $sessionId = pt_active_session_id();
+    if ($sessionId <= 0) {
+        throw new Exception('No active academic session');
+    }
     
     // Prepare phone number variations for search
     $phoneVariations = [];
@@ -39,27 +46,35 @@ try {
 
     // Build the SQL query with multiple phone number variations
     $conditions = [];
-    $params = [];
-    $types = '';
+    $params = [$sessionId];
+    $types = 'i';
 
-    // Always search by matric_no (exact match)
+    // Always search by matric_no and registered regNo (exact match)
     $conditions[] = "ar.matric_no = ?";
     $params[] = $searchQuery;
     $types .= 's';
+    $conditions[] = "ur.regNo = ?";
+    $params[] = $searchQuery;
+    $types .= 's';
 
-    // Add phone number variations for student_number and parent_number
+    // Add phone number variations for student_number, parent_number,
+    // and the registered contact number on userregistration
     foreach ($phoneVariations as $variation) {
         $conditions[] = "ar.student_number = ?";
         $conditions[] = "ar.parent_number = ?";
+        $conditions[] = "ur.contactNo = ?";
         $params[] = $variation;
         $params[] = $variation;
-        $types .= 'ss';
+        $params[] = $variation;
+        $types .= 'sss';
     }
 
     $whereClause = "(" . implode(" OR ", $conditions) . ")";
 
     $sql = "SELECT
         ar.id,
+        ar.hostel_id,
+        h.name AS hostel_name,
         ar.student_name,
         ar.matric_no,
         ar.department,
@@ -70,7 +85,10 @@ try {
         ar.created_at,
         ar.updated_at
     FROM assign_room ar
-    WHERE $whereClause
+    LEFT JOIN hostel h ON h.id = ar.hostel_id
+    LEFT JOIN userregistration ur ON ur.regNo = ar.matric_no
+    WHERE ar.session_id = ?
+    AND $whereClause
     AND ar.matric_no IS NOT NULL
     LIMIT 1";
 

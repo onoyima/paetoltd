@@ -27,10 +27,12 @@ $sessionId = $activeSession ? (int)$activeSession['id'] : 0;
 $room_allocation = null;
 $has_room = false;
 
-if ($sessionId > 0 && !empty($students_info['regNo'])) {
+if ($sessionId > 0 && (!empty($students_info['regNo']) || !empty($students_info['contactNo']))) {
     try {
-        $stmt = $conn->prepare("SELECT id, student_name, matric_no, department, level, student_number, parent_number, room_bunk, created_at, updated_at FROM assign_room WHERE matric_no = ? AND session_id = ? LIMIT 1");
-        $stmt->bind_param('si', $students_info['regNo'], $sessionId);
+        $stmt = $conn->prepare("SELECT ar.id, ar.hostel_id, h.name AS hostel_name, ar.student_name, ar.matric_no, ar.department, ar.level, ar.student_number, ar.parent_number, ar.room_bunk, ar.created_at, ar.updated_at FROM assign_room ar LEFT JOIN hostel h ON h.id = ar.hostel_id WHERE ar.session_id = ? AND (ar.matric_no = ? OR (ar.student_number IS NOT NULL AND ar.student_number <> '' AND ar.student_number = ?)) LIMIT 1");
+        $regNo = $students_info['regNo'] ?? '';
+        $contactNo = $students_info['contactNo'] ?? '';
+        $stmt->bind_param('iss', $sessionId, $regNo, $contactNo);
         $stmt->execute();
         $result = $stmt->get_result();
         if ($result->num_rows > 0) {
@@ -365,18 +367,20 @@ $room_status = $has_room ? "Room Allocated: " . $room_allocation['room_bunk'] : 
 																	<div class="card-body">
 																	    
 																		<div class="row">
-																			<div class="col-md-6">
-																				<p><strong>Student Name:</strong> <?php echo $room_allocation['student_name'] ?? 'N/A'; ?></p>
-																				<p><strong>Matric Number:</strong> <?php echo $room_allocation['matric_no'] ?? 'N/A'; ?></p>
-																				<p><strong>Department:</strong> <?php echo $room_allocation['department'] ?? 'N/A'; ?></p>
-																				<p><strong>Level:</strong> <?php echo $room_allocation['level'] ?? 'N/A'; ?></p>
-																			</div>
-																			<div class="col-md-6">
-																				<p><strong>Room/Bunk:</strong> <?php echo $room_allocation['room_bunk'] ?? 'N/A'; ?></p>
-																				<p><strong>Phone Number:</strong> <?php echo $room_allocation['student_number'] ?? 'N/A'; ?></p>
-																				<p><strong>Parent Number:</strong> <?php echo $room_allocation['parent_number'] ?? 'N/A'; ?></p>
-																				<p><strong>Allocation Date:</strong> <?php echo $room_allocation['created_at'] ? date('M d, Y', strtotime($room_allocation['created_at'])) : 'N/A'; ?></p>
-																			</div>
+<div class="col-md-6">
+																			<p><strong>Student Name:</strong> <?php echo $room_allocation['student_name'] ?? 'N/A'; ?></p>
+																			<p><strong>Matric Number:</strong> <?php echo $room_allocation['matric_no'] ?? 'N/A'; ?></p>
+																			<p><strong>Department:</strong> <?php echo $room_allocation['department'] ?? 'N/A'; ?></p>
+																			<p><strong>Level:</strong> <?php echo $room_allocation['level'] ?? 'N/A'; ?></p>
+																			<p><strong>Hostel:</strong> <?php echo $room_allocation['hostel_name'] ?? 'N/A'; ?></p>
+																		</div>
+																		<div class="col-md-6">
+																			<p><strong>Room/Bunk:</strong> <?php echo $room_allocation['room_bunk'] ?? 'N/A'; ?></p>
+																			<p><strong>Phone Number:</strong> <?php echo $room_allocation['student_number'] ?? 'N/A'; ?></p>
+																			<p><strong>Parent Number:</strong> <?php echo $room_allocation['parent_number'] ?? 'N/A'; ?></p>
+																			<p><strong>Academic Session:</strong> <?php echo $activeSession['name'] ?? 'N/A'; ?></p>
+																			<p><strong>Allocation Date:</strong> <?php echo $room_allocation['created_at'] ? date('M d, Y', strtotime($room_allocation['created_at'])) : 'N/A'; ?></p>
+																		</div>
 																		</div>
 																	</div>
 																</div>
@@ -468,6 +472,7 @@ $room_status = $has_room ? "Room Allocated: " . $room_allocation['room_bunk'] : 
 
 		// PHP room allocation data for JavaScript
 		const userRoomAllocation = <?php echo $has_room ? json_encode($room_allocation) : 'null'; ?>;
+		const ptSessionName = <?php echo json_encode($activeSession['name'] ?? ''); ?>;
 
 		<?php if ($has_room): ?>
 		// For users with room allocation
@@ -548,16 +553,17 @@ $room_status = $has_room ? "Room Allocated: " . $room_allocation['room_bunk'] : 
 					<div class="card-body">
 						<div class="row">
 							<div class="col-md-6">
-							
 								<p><strong>Student Name:</strong> ${student.student_name || 'N/A'}</p>
 								<p><strong>Matric Number:</strong> ${student.matric_no || 'N/A'}</p>
 								<p><strong>Department:</strong> ${student.department || 'N/A'}</p>
 								<p><strong>Level:</strong> ${student.level || 'N/A'}</p>
+								<p><strong>Hostel:</strong> ${student.hostel_name || 'N/A'}</p>
 							</div>
 							<div class="col-md-6">
 								<p><strong>Room/Bunk:</strong> ${student.room_bunk || 'N/A'}</p>
 								<p><strong>Phone Number:</strong> ${student.student_number || 'N/A'}</p>
 								<p><strong>Parent Number:</strong> ${student.parent_number || 'N/A'}</p>
+								<p><strong>Academic Session:</strong> ${ptSessionName || 'N/A'}</p>
 								<p><strong>Allocation Date:</strong> ${student.updated_at ? new Date(student.updated_at).toLocaleDateString() : 'N/A'}</p>
 							</div>
 						</div>
@@ -743,8 +749,16 @@ $userImageBase64 = !empty($students_info['userImage'])
                 <span style="color:#444;">${student.level || 'N/A'}</span>
             </div>
             <div style="margin-bottom:8px;">
+                <span style="font-weight:bold; min-width:140px; display:inline-block; color:#333;">Hostel:</span>
+                <span style="color:#444;">${student.hostel_name || 'N/A'}</span>
+            </div>
+            <div style="margin-bottom:8px;">
                 <span style="font-weight:bold; min-width:140px; display:inline-block; color:#333;">Room/Bunk:</span>
                 <span style="font-weight:bold; color:#006600;">${student.room_bunk || 'N/A'}</span>
+            </div>
+            <div style="margin-bottom:8px;">
+                <span style="font-weight:bold; min-width:140px; display:inline-block; color:#333;">Academic Session:</span>
+                <span style="color:#444;">${ptSessionName || 'N/A'}</span>
             </div>
             <div style="margin-bottom:8px;">
                 <span style="font-weight:bold; min-width:140px; display:inline-block; color:#333;">Student Phone:</span>
